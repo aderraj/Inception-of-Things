@@ -12,7 +12,6 @@ NAME		= IoT
 MAKEFLAGS	+= --no-print-directory
 
 PART		?= p1
-P2_IP		= 192.168.56.110
 VAGRANT		= VAGRANT_DEFAULT_PROVIDER=libvirt vagrant
 IOT_EXISTS	= k3d cluster list --no-headers 2>/dev/null | awk '$$1=="iot"{found=1} END{exit !found}'
 
@@ -42,7 +41,7 @@ p1 :
 	fi
 	@printf "$(BLUE) > Starting p1 VMs in parallel...$(END)\n"
 	@cd p1 && $(VAGRANT) up --parallel
-	@cd p1 && $(VAGRANT) ssh aderrajS -c "kubectl get nodes -o wide"
+	@bash scripts/check-p1.sh
 	@printf "$(ERASE)$(GREEN)--> p1 ready (aderrajS + aderrajSW) <--$(END)\n"
 
 p2 :
@@ -52,10 +51,7 @@ p2 :
 	fi
 	@printf "$(BLUE) > Starting p2 VM...$(END)\n"
 	@cd p2 && $(VAGRANT) up
-	@printf "$(CYAN) > Ingress routing check:$(END)\n"
-	@printf "   app1.com : "; curl -sS --max-time 5 -H "Host: app1.com" http://$(P2_IP)
-	@printf "   app2.com : "; curl -sS --max-time 5 -H "Host: app2.com" http://$(P2_IP)
-	@printf "   default  : "; curl -sS --max-time 5 http://$(P2_IP)
+	@bash scripts/check-p2.sh
 	@printf "$(ERASE)$(GREEN)--> p2 ready (aderrajS) <--$(END)\n"
 
 p3 :
@@ -82,60 +78,8 @@ status :
 		kubectl --context=k3d-iot get pods,svc,pvc -n gitlab 2>/dev/null || true; \
 	fi
 
-# ----------------------------- Stop (per-part) ----------------------------- #
-
-stop-p1 :
-	@printf "$(YELLOW) > Stopping p1 VMs...$(END)\n"
-	@cd p1 && $(VAGRANT) halt || true
-	@printf "$(MAGENTA)-->	p1 stopped$(END)\n"
-
-stop-p2 :
-	@printf "$(YELLOW) > Stopping p2 VM...$(END)\n"
-	@cd p2 && $(VAGRANT) halt || true
-	@printf "$(MAGENTA)-->	p2 stopped$(END)\n"
-
-stop-p3 :
-	@if $(IOT_EXISTS); then \
-		printf "$(YELLOW) > Stopping k3d cluster 'iot'...$(END)\n"; \
-		k3d cluster stop iot; \
-		printf "$(MAGENTA)-->	p3 stopped$(END)\n"; \
-	fi
-
-stop-bonus :
-	@if $(IOT_EXISTS) && kubectl --context=k3d-iot get deployment/gitlab -n gitlab >/dev/null 2>&1; then \
-		printf "$(YELLOW) > Scaling GitLab down to 0 (PVC data preserved)...$(END)\n"; \
-		kubectl --context=k3d-iot -n gitlab scale deployment/gitlab --replicas=0; \
-		printf "$(MAGENTA)-->	bonus stopped$(END)\n"; \
-	fi
-
-# ---------------------------- Clean (per-part) ----------------------------- #
-
-clean-p1 :
-	@printf "$(YELLOW) > Destroying p1 VMs...$(END)\n"
-	@cd p1 && $(VAGRANT) destroy -f || true
-	@printf "$(MAGENTA)-->	p1 destroyed$(END)\n"
-
-clean-p2 :
-	@printf "$(YELLOW) > Destroying p2 VM...$(END)\n"
-	@cd p2 && $(VAGRANT) destroy -f || true
-	@printf "$(MAGENTA)-->	p2 destroyed$(END)\n"
-
-clean-p3 :
-	@if $(IOT_EXISTS); then \
-		printf "$(YELLOW) > Deleting k3d cluster 'iot'...$(END)\n"; \
-		k3d cluster delete iot; \
-		printf "$(MAGENTA)-->	p3 destroyed$(END)\n"; \
-	fi
-
-clean-bonus :
-	@if $(IOT_EXISTS); then \
-		if kubectl --context=k3d-iot get ns gitlab >/dev/null 2>&1; then \
-			printf "$(YELLOW) > Removing GitLab and restoring Argo CD to GitHub...$(END)\n"; \
-			kubectl --context=k3d-iot apply -f p3/confs/argocd-application.yaml >/dev/null 2>&1 || true; \
-			kubectl --context=k3d-iot delete -f bonus/confs/gitlab.yaml --ignore-not-found=true; \
-			printf "$(MAGENTA)-->	bonus destroyed$(END)\n"; \
-		fi; \
-	fi
+stop-p1 stop-p2 stop-p3 stop-bonus clean-p1 clean-p2 clean-p3 clean-bonus :
+	@bash scripts/lifecycle.sh $@
 
 # --------------------------------- Global ---------------------------------- #
 
