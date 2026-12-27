@@ -8,7 +8,7 @@ bash bonus/scripts/setup.sh
 
 Use a running Docker daemon, k3d, kubectl, curl and tar. Allow ample VM resources for GitLab (aim for 4 CPUs, 12 GB RAM and 25 GB free disk). The first startup can take several minutes. Check progress with `kubectl --context=k3d-iot -n gitlab logs -f deploy/gitlab`.
 
-On a fresh VM the script runs P3 first, which requires access to GitHub. Otherwise it expects a running P3 cluster. GitLab CE uses the official latest image on pod creation. K3s local storage retains data across pod restarts. Deleting the cluster can destroy it.
+Setup creates or starts the shared cluster as needed, ensures Argo CD is ready and resumes GitLab without overwriting an existing main branch. Back up GitLab before running `make clean-bonus`. That command verifies the GitHub deployment before removing the GitLab namespace and persistent storage. GitLab CE uses the official latest image on pod creation. K3s local storage retains data across pod restarts. Deleting the cluster can destroy it.
 
 The seed script runs inside GitLab. It uses a temporary API token to create a public project and commit the two files from p3/confs/app. It requests token revocation on exit. An existing main branch is kept. The playground Application switches to the internal GitLab Service. Only the workload manifests in GitLab control dev after that switch.
 
