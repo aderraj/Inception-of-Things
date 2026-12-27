@@ -17,8 +17,10 @@ IFACE=$(ip -o -4 addr list | awk -v ip="${SERVER_IP}/" 'index($4, ip) == 1 {prin
 [ -n "$IFACE" ] || { echo "ERROR: No interface found for ${SERVER_IP}" >&2; ip -o -4 addr list >&2; exit 1; }
 
 if [ ! -x /usr/local/bin/k3s ]; then
-    curl -sfL --retry 3 --retry-delay 1 https://get.k3s.io | \
-        K3S_TOKEN="$TOKEN" \
+    INSTALLER=$(mktemp)
+    trap 'rm -f "$INSTALLER"' EXIT
+    curl -fsSL --max-time 30 --retry 3 --retry-delay 1 --output "$INSTALLER" https://get.k3s.io
+    K3S_TOKEN="$TOKEN" \
         INSTALL_K3S_EXEC="server --node-ip=${SERVER_IP} --flannel-iface=${IFACE} --write-kubeconfig-mode=644 --disable=traefik,servicelb,local-storage,metrics-server" \
-        sh -
+        sh "$INSTALLER"
 fi
