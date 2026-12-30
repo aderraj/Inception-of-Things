@@ -1,9 +1,65 @@
 # -*- mode: ruby -*-
 # vi: set ft=ruby :
 
+require "fileutils"
+require "securerandom"
+
 SERVER_IP = "192.168.56.110"
 WORKER_IP = "192.168.56.111"
-K3S_TOKEN = "super-secret-k3s-token"
+
+VAGRANT_DIR = File.expand_path(".vagrant", __dir__)
+K3S_TOKEN_PATH = File.join(VAGRANT_DIR, "k3s-token")
+K3S_TOKEN_LOCK_PATH = File.join(VAGRANT_DIR, "k3s-token.lock")
+
+def load_k3s_token
+  FileUtils.mkdir_p(VAGRANT_DIR, mode: 0o700)
+  File.chmod(0o700, VAGRANT_DIR)
+
+  File.open(K3S_TOKEN_LOCK_PATH, File::RDWR | File::CREAT, 0o600) do |lock|
+    File.chmod(0o600, K3S_TOKEN_LOCK_PATH)
+    lock.flock(File::LOCK_EX)
+
+    if File.exist?(K3S_TOKEN_PATH)
+      abort "ERROR: #{K3S_TOKEN_PATH} is not a regular file" if File.symlink?(K3S_TOKEN_PATH) || !File.file?(K3S_TOKEN_PATH)
+
+      File.chmod(0o600, K3S_TOKEN_PATH)
+      token = File.read(K3S_TOKEN_PATH).strip
+      abort "ERROR: #{K3S_TOKEN_PATH} is empty" if token.empty?
+
+      token
+    else
+      existing_vms = Dir.glob(File.join(VAGRANT_DIR, "machines", "*", "*", "id"))
+      unless existing_vms.empty?
+        abort <<~MESSAGE
+          ERROR: Existing Vagrant machine state was found, but #{K3S_TOKEN_PATH} is missing.
+          Restore the token before provisioning; a new token could not safely authenticate these VMs.
+        MESSAGE
+      end
+
+      token = SecureRandom.hex(32)
+      temporary_path = "#{K3S_TOKEN_PATH}.tmp-#{Process.pid}-#{SecureRandom.hex(8)}"
+
+      begin
+        File.open(temporary_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
+          file.write(token)
+          file.flush
+          file.fsync
+        end
+        File.chmod(0o600, temporary_path)
+        File.rename(temporary_path, K3S_TOKEN_PATH)
+      ensure
+        File.delete(temporary_path) if File.exist?(temporary_path)
+      end
+
+      token
+    end
+  end
+rescue SystemCallError => error
+  abort "ERROR: Unable to securely load #{K3S_TOKEN_PATH}: #{error.message}"
+end
+
+# Existing installations must still support inspection and teardown without a token.
+K3S_TOKEN = %w[status halt destroy ssh ssh-config].include?(ARGV.first) ? "" : load_k3s_token
 
 Vagrant.configure("2") do |config|
   config.vm.box = "almalinux/10"

@@ -165,10 +165,14 @@ flowchart LR
 
 ### Run & Verify
 
+`make p1` waits for both expected nodes, their private addresses and the server control-plane label. The two VMs share a locally generated token in `p1/.vagrant/k3s-token` (mode 0600). Keep this file private. Restarts reuse it. A successful `make clean-p1` removes it after both VMs are destroyed.
+
+For VMs created before this change, back up any work and run `make re PART=p1` to rebuild both VMs with a fresh token. This destroys both VM disks. If a newer installation loses its token, restore the matching file from a private backup before provisioning.
+
 ```bash
 make p1
-cd p1 && vagrant ssh aderrajS -c "kubectl get nodes -o wide"
-cd p1 && vagrant ssh aderrajSW -c "hostname && ip -4 addr show eth1"
+(cd p1 && vagrant ssh aderrajS -c "kubectl get nodes -o wide")
+(cd p1 && vagrant ssh aderrajSW -c "hostname && ip -4 addr")
 ```
 
 Expected: both `aderrajs` (`192.168.56.110`, `control-plane`) and `aderrajsw` (`192.168.56.111`) report `Ready`.
@@ -210,7 +214,7 @@ flowchart TD
 - **Fast manifest sync**: Uses Vagrant's `file` provisioner (`confs/` → `/tmp/confs` with `privileged: false` cleanup) instead of NFS/9p, avoiding host `sudo` prompts and extra guest packages.
 - **Image caching & limits**: All Deployments set `imagePullPolicy: IfNotPresent` and lightweight resource bounds (`10m` CPU / `16Mi` request, `64Mi` limit) to keep RAM usage predictable inside the 2 GB VM.
 - **Lean server**: Disables `local-storage` and `metrics-server` while keeping `traefik` and `servicelb` enabled.
-- **Ready on exit**: `p2/scripts/server.sh` waits for `app1`, `app2`, `app3`, and `kube-system/traefik` rollouts **in parallel** before finishing.
+- **Readiness checks** — Provisioning waits for the three applications and Traefik. `make p2` checks all three app2 replicas and requires HTTP 200 with the correct application for both named hosts, an unknown host and direct IP access.
 
 ### Run & Verify
 
@@ -342,7 +346,7 @@ flowchart LR
 
 ### How `bonus/scripts/setup.sh` Works
 
-1. Runs `p3/scripts/setup.sh` if the `iot` cluster does not exist yet.
+1. Creates, starts or reuses the cluster and ensures Argo CD and the playground Application are present.
 2. Applies `bonus/confs/gitlab.yaml` (`gitlab` namespace, PVC, Service, Deployment) and waits for readiness.
 3. Pipes `p3/confs/app/{deployment,service}.yaml` into [bonus/scripts/seed.sh](bonus/scripts/seed.sh) inside the GitLab container, which uses a temporary API token to create `root/rmoutaou-iot` (public), commit the manifests to `main`, and revoke the token on exit.
 4. Applies `bonus/confs/argocd-application.yaml`, triggers a hard refresh, and waits for Argo CD to sync the exact GitLab commit SHA and reach `Synced` / `Healthy`.
